@@ -159,12 +159,47 @@ def default_tiebreak(total, k=3, offsets=range(-15, 16), seed=0):
 
 def rival_guess_history(name):
     """That rival's past (tiebreak - vegas total) offsets."""
-    out = []
+    return rival_tb_history(name)[1]
+
+
+def rival_tb_history(name):
+    """(raw guesses, offsets from the line) for a rival, oldest first."""
+    raw, off = [], []
     for f in sorted(glob.glob(os.path.join(HERE, 'league', 'week_[0-9][0-9].csv'))):
         for r in csv.DictReader(open(f)):
-            if r['name'] == name and r['tb_vs_vegas'] not in ('', 'None'):
-                out.append(float(r['tb_vs_vegas']))
-    return np.array(out)
+            if r['name'] == name and r['tb_vs_vegas'] not in ('', 'None') and r['tiebreak'] not in ('', 'None'):
+                raw.append(float(r['tiebreak'])); off.append(float(r['tb_vs_vegas']))
+    return np.array(raw), np.array(off)
+
+
+def tb_habit(raw, off):
+    """'fixed' if the rival's raw numbers vary clearly less than their offsets from the line
+    (they write a habitual number, e.g. 37 every week), 'line' if the reverse, else 'either'.
+    Found 2026-11-30: ~half the league writes a habitual number regardless of the line."""
+    if len(raw) < 3:
+        return 'line'
+    if raw.std() < 0.85 * off.std():
+        return 'fixed'
+    if off.std() < 0.85 * raw.std():
+        return 'line'
+    return 'either'
+
+
+def sample_guesses(raw, off, total, n, rng):
+    """Sample a rival's tiebreak tonight according to their habit. Recent weeks weighted x2."""
+    if len(raw) == 0:
+        return np.round(total + rng.normal(-1, 7, n)), 'none'
+    w = np.linspace(1.0, 2.0, len(raw)); w /= w.sum()
+    habit = tb_habit(raw, off)
+    i = rng.choice(len(raw), n, p=w)
+    if habit == 'fixed':
+        g = raw[i] + rng.normal(0, 0.5, n)
+    elif habit == 'line':
+        g = total + off[i] + rng.normal(0, 1.0, n)
+    else:   # mix the two
+        use_raw = rng.random(n) < 0.5
+        g = np.where(use_raw, raw[i] + rng.normal(0, 0.5, n), total + off[i] + rng.normal(0, 1.0, n))
+    return np.round(g), habit
 
 
 def main():
@@ -197,15 +232,16 @@ def main():
     for name in args.tied + args.behind:
         pr = profs.get(name)
         p_fav_pick = P.predict({name: pr}, game)[name][0] if pr else 0.7
-        hist_off = rival_guess_history(name)
+        raw_h, off_h = rival_tb_history(name)
         rivals.append({'name': name, 'tied': name in args.tied, 'p_fav_pick': p_fav_pick,
-                       'known': known.get(name), 'hist': hist_off})
+                       'known': known.get(name), 'hist': off_h, 'raw': raw_h,
+                       'habit': tb_habit(raw_h, off_h)})
     print(f"week {args.week}: {us} vs {len(args.tied)} tied + {len(args.behind)} one back; "
           f"Monday {args.fav} ({args.p_fav:.0%}) vs {args.dog}, vegas total {args.total}, our pick {our_pick}")
-    print(f"{'rival':24} {'tied':>4} {'P(picks fav)':>12} {'guess':>7}  past offsets from line")
+    print(f"{'rival':24} {'tied':>4} {'P(picks fav)':>12} {'guess':>7} {'habit':>6}  past numbers")
     for r in rivals:
         g = f"{r['known']:.0f}" if r['known'] is not None else 'sampled'
-        print(f"{r['name'][:24]:24} {str(r['tied']):>4} {r['p_fav_pick']:12.2f} {g:>7}  {np.round(r['hist'], 1).tolist()}")
+        print(f"{r['name'][:24]:24} {str(r['tied']):>4} {r['p_fav_pick']:12.2f} {g:>7} {r['habit']:>6}  {r['raw'].astype(int).tolist()}")
 
     diffs = offset_distribution(actual_minus_line())
 
@@ -222,28 +258,22 @@ def main():
     fav_wins = rng.random(N_SIM) < args.p_fav
     we_win_game = fav_wins if our_pick == args.fav else ~fav_wins
     # each rival: monday pick, whether they end tied with us after the game
-    still = []
-    guesses = []
+    # Final scores relative to our current score: us +1 if our Monday pick wins; a tied rival
+    # +1 if theirs wins; a one-back rival -1 + (theirs wins). We can only win if our final
+    # score is the maximum; then the tiebreak is among everyone else at that maximum.
+    our_final = we_win_game.astype(int)
+    finals, guesses = [], []
     for r in rivals:
         picks_fav = rng.random(N_SIM) < r['p_fav_pick']
         r_wins = np.where(picks_fav, fav_wins, ~fav_wins)
-        if r['tied']:
-            tied_after = r_wins == we_win_game
-        else:                                              # one back: tie only if they win and we lose
-            tied_after = r_wins & ~we_win_game
-        still.append(tied_after)
+        finals.append(r_wins.astype(int) - (0 if r['tied'] else 1))
         if r['known'] is not None:
             guesses.append(np.full(N_SIM, r['known']))
-        elif len(r['hist']):
-            guesses.append(np.round(args.total + rng.choice(r['hist'], N_SIM) + rng.normal(0, 1.5, N_SIM)))
         else:
-            guesses.append(np.round(args.total + rng.normal(-1, 7, N_SIM)))
-    still = np.array(still); guesses = np.array(guesses)
-    # note: rivals one back who DON'T tie but we lose and they win -> they beat us outright
-    beaten = np.zeros(N_SIM, dtype=bool)
-    for r, s in zip(rivals, still):
-        if not r['tied']:
-            pass  # handled: if they win and we lose they are tied (same score), covered by `still`
+            guesses.append(sample_guesses(r['raw'], r['hist'], args.total, N_SIM, rng)[0])
+    finals = np.array(finals); guesses = np.array(guesses)
+    top_ok = our_final >= (finals.max(axis=0) if len(finals) else -9)
+    still = (finals == our_final[None, :]) & top_ok[None, :]
 
     lo, hi = int(np.floor(args.total)) - 15, int(np.ceil(args.total)) + 15
     print(f"\n{'guess':>5} {'P(win tiebreak)':>15}")
@@ -254,16 +284,17 @@ def main():
         dr = np.where(still, np.abs(actual[None, :] - guesses), np.inf)   # rivals not tied don't compete
         dmin = dr.min(axis=0)
         n_tied_closer = (dr <= dmin + 1e-9).sum(axis=0)
-        win = d < dmin
-        split = np.isclose(d, dmin) & ~win
+        win = top_ok & (d < dmin)
+        split = top_ok & np.isclose(d, dmin) & ~(d < dmin)
         p = win.mean() + (split / (n_tied_closer + 1)).mean()
         results.append((N, p))
         if p > best[1]:
             best = (N, p)
     for N, p in results:
         print(f"{N:>5} {p:15.3f}{'  <-- best' if N == best[0] else ''}")
-    print(f"\nbest tiebreak for {us}: {best[0]}  (P(win | tie survives) {best[1]:.1%}; "
+    print(f"\nbest tiebreak for {us}: {best[0]}  (P(win the week) {best[1]:.1%}; "
           f"P(no rival still tied) {(~still.any(axis=0)).mean():.1%})")
+    print("note: P(win) above is UNCONDITIONAL (includes losing the Monday pick).")
 
 
 if __name__ == '__main__':
