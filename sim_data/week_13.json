@@ -1,0 +1,75 @@
+{
+ "week": 13,
+ "games": [
+  {
+   "fav": "Bears",
+   "p_fav": 0.608,
+   "cbs_fav": 85
+  },
+  {
+   "fav": "Commanders",
+   "p_fav": 0.673,
+   "cbs_fav": 96
+  },
+  {
+   "fav": "Lions",
+   "p_fav": 0.689,
+   "cbs_fav": 99
+  },
+  {
+   "fav": "Eagles",
+   "p_fav": 0.656,
+   "cbs_fav": 86
+  },
+  {
+   "fav": "Chiefs",
+   "p_fav": 0.546,
+   "cbs_fav": 64
+  },
+  {
+   "fav": "Packers",
+   "p_fav": 0.716,
+   "cbs_fav": 97
+  },
+  {
+   "fav": "49ers",
+   "p_fav": 0.71,
+   "cbs_fav": 92
+  },
+  {
+   "fav": "Vikings",
+   "p_fav": 0.728,
+   "cbs_fav": 94
+  },
+  {
+   "fav": "Bengals",
+   "p_fav": 0.739,
+   "cbs_fav": 96
+  },
+  {
+   "fav": "Seahawks",
+   "p_fav": 0.726,
+   "cbs_fav": 90
+  },
+  {
+   "fav": "Buccaneers",
+   "p_fav": 0.748,
+   "cbs_fav": 94
+  },
+  {
+   "fav": "Texans",
+   "p_fav": 0.555,
+   "cbs_fav": 47
+  },
+  {
+   "fav": "Bills",
+   "p_fav": 0.81,
+   "cbs_fav": 97
+  },
+  {
+   "fav": "Broncos",
+   "p_fav": 0.91,
+   "cbs_fav": 99
+  }
+ ]
+}
