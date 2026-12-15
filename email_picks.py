@@ -16,6 +16,7 @@ config.json (gitignored; see config.example.json):
 """
 import argparse
 import datetime as dt
+import http.client
 import json
 import math
 import os
@@ -157,12 +158,13 @@ def main():
     try:
         # launchd fires missed runs the instant the laptop wakes, often before Wi-Fi is
         # back (2026-10-06: DNS failure at 08:33). Two retries, 60 s apart; only ONE
-        # failure email is sent, after the last attempt.
+        # failure email is sent, after the last attempt. http.client.HTTPException covers a
+        # truncated response (IncompleteRead, 2026-12-15), which is not an OSError.
         for attempt in range(3):
             try:
                 games, tiebreak = pickem.chalk_picks(cfg.get('url', pickem.URL))
                 break
-            except (urllib.error.URLError, OSError, ConnectionError) as e:
+            except (urllib.error.URLError, OSError, ConnectionError, http.client.HTTPException) as e:
                 print(f"attempt {attempt + 1}: {e}", file=sys.stderr)
                 if attempt == 2:
                     raise
